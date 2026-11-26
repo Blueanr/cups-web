@@ -168,9 +168,18 @@ func newSafeClient(timeout time.Duration) (*http.Client, error) {
 			return dialer.DialContext(ctx, "unix", socketPath)
 		}
 	}
+	var rt http.RoundTripper = transport
+	if user, pass, ok := cupsBasicAuth(); ok {
+		rt = &basicAuthTransport{
+			base:            transport,
+			username:        user,
+			password:        pass,
+			allowedHostname: cupsAuthAllowedHostname(),
+		}
+	}
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: transport,
+		Transport: rt,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

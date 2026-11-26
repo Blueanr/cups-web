@@ -108,6 +108,37 @@
           </label>
           <p class="text-xs text-muted mt-1 ml-6">{{ t('ui.allow_font_fallback_desc') }}</p>
         </div>
+        <div class="md:col-span-4 border-t border-default pt-4 space-y-3">
+          <div>
+            <div class="text-sm font-medium">{{ t('ui.cups_auth_section') }}</div>
+            <p class="text-xs text-muted mt-1">{{ t('ui.cups_auth_desc') }}</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-sm font-medium mb-1">{{ t('ui.cups_username') }}</label>
+              <UInput
+                :aria-label="t('ui.cups_username')"
+                v-model="settings.cupsUsername"
+                autocomplete="off"
+                :placeholder="t('ui.cups_username_placeholder')"
+              />
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1">{{ t('ui.cups_password') }}</label>
+              <UInput
+                :aria-label="t('ui.cups_password')"
+                type="password"
+                v-model="settings.cupsPassword"
+                autocomplete="new-password"
+                :placeholder="settings.cupsPasswordSet ? t('ui.cups_password_set_placeholder') : t('ui.cups_password_placeholder')"
+              />
+            </div>
+          </div>
+          <label v-if="settings.cupsPasswordSet" class="flex items-center gap-2 cursor-pointer">
+            <UCheckbox v-model="settings.clearCupsPassword" />
+            <span class="text-sm">{{ t('ui.clear_cups_password') }}</span>
+          </label>
+        </div>
         <div class="flex items-end gap-2 md:col-span-4">
           <UButton color="primary" @click="saveSettings" icon="i-lucide-save" :loading="savingSettings" :disabled="savingSettings">{{ t('ui.save_settings') }}</UButton>
           <UButton variant="outline" @click="showCleanupConfirm = true" icon="i-lucide-trash-2" :loading="cleaningUp" :disabled="cleaningUp">{{ t('ui.clean_up_now') }}</UButton>
@@ -308,7 +339,7 @@ const form = ref({
 })
 const printFilters = ref({ username: '', start: '', end: '' })
 const printRecords = ref([])
-const settings = ref({ retentionDays: '', saveHistory: true, maxPagesPerJob: '0', maxUploadMB: '0', customCss: '', guestMode: false, allowFontFallback: false })
+const settings = ref({ retentionDays: '', saveHistory: true, maxPagesPerJob: '0', maxUploadMB: '0', customCss: '', guestMode: false, allowFontFallback: false, cupsUsername: '', cupsPassword: '', cupsPasswordSet: false, clearCupsPassword: false })
 const showCleanupConfirm = ref(false)
 
 const fontData = ref({ fontDir: '', customFonts: [], totalSystemFamilies: 0 })
@@ -511,6 +542,10 @@ async function loadSettings() {
   settings.value.customCss = typeof data.customCss === 'string' ? data.customCss : ''
   settings.value.guestMode = data.guestMode === true
   settings.value.allowFontFallback = data.allowFontFallback === true
+  settings.value.cupsUsername = typeof data.cupsUsername === 'string' ? data.cupsUsername : ''
+  settings.value.cupsPasswordSet = data.cupsPasswordSet === true
+  settings.value.cupsPassword = ''
+  settings.value.clearCupsPassword = false
 }
 
 async function triggerCleanup() {
@@ -554,7 +589,13 @@ async function saveSettings() {
       maxUploadBytes: maxMB * 1024 * 1024,
       customCss: settings.value.customCss || '',
       guestMode: settings.value.guestMode === true,
-      allowFontFallback: settings.value.allowFontFallback === true
+      allowFontFallback: settings.value.allowFontFallback === true,
+      cupsUsername: settings.value.cupsUsername || ''
+    }
+    if (settings.value.clearCupsPassword) {
+      payload.clearCupsPassword = true
+    } else if (settings.value.cupsPassword) {
+      payload.cupsPassword = settings.value.cupsPassword
     }
     const resp = await fetch('/api/admin/settings', {
       method: 'PUT',

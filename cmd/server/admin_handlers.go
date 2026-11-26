@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"cups-web/internal/auth"
+	"cups-web/internal/ipp"
 	"cups-web/internal/store"
 )
 
@@ -53,6 +55,26 @@ type settingsPayload struct {
 	CustomCSS         *string `json:"customCss"`
 	GuestMode         *bool   `json:"guestMode"`
 	AllowFontFallback *bool   `json:"allowFontFallback"`
+	CUPSUsername      *string `json:"cupsUsername"`
+	CUPSPassword      *string `json:"cupsPassword"`
+	ClearCUPSPassword *bool   `json:"clearCupsPassword"`
+}
+
+func syncCUPSAuthFromStore(ctx context.Context) {
+	if appStore == nil {
+		return
+	}
+	var user, pass string
+	_ = appStore.WithTx(ctx, true, func(tx *sql.Tx) error {
+		if u, err := store.GetSettingString(ctx, tx, store.SettingCUPSUsername, ""); err == nil {
+			user = u
+		}
+		if p, err := store.GetSettingString(ctx, tx, store.SettingCUPSPassword, ""); err == nil {
+			pass = p
+		}
+		return nil
+	})
+	ipp.SetBasicAuth(user, pass)
 }
 
 // customCSSMaxLen 是自定义 CSS 的字节上限（32 KiB）。
@@ -273,6 +295,8 @@ func adminGetSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	var customCSS string
 	var guestMode int64
 	var allowFontFallback int64
+	var cupsUsername string
+	var cupsPassword string
 	err := appStore.WithTx(r.Context(), true, func(tx *sql.Tx) error {
 		val, err := store.GetSettingInt(r.Context(), tx, store.SettingRetentionDays, 0)
 		if err != nil {
@@ -309,6 +333,16 @@ func adminGetSettingsHandler(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		allowFontFallback = aff
+		cu, err := store.GetSettingString(r.Context(), tx, store.SettingCUPSUsername, "")
+		if err != nil {
+			return err
+		}
+		cupsUsername = cu
+		cp, err := store.GetSettingString(r.Context(), tx, store.SettingCUPSPassword, "")
+		if err != nil {
+			return err
+		}
+		cupsPassword = cp
 		return nil
 	})
 	if err != nil {
@@ -323,6 +357,8 @@ func adminGetSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		"customCss":         customCSS,
 		"guestMode":         guestMode != 0,
 		"allowFontFallback": allowFontFallback != 0,
+		"cupsUsername":      cupsUsername,
+		"cupsPasswordSet":   cupsPassword != "",
 	})
 }
 
@@ -416,12 +452,43 @@ func adminUpdateSettingsHandler(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		usernameCleared := false
+		if payload.CUPSUsername != nil {
+			u := strings.TrimSpace(*payload.CUPSUsername)
+			if len(u) > 256 {
+				return errors.New("cupsUsername too long")
+			}
+			if err := store.SetSettingString(r.Context(), tx, store.SettingCUPSUsername, u); err != nil {
+				return err
+			}
+			if u == "" {
+				usernameCleared = true
+				if err := store.SetSettingString(r.Context(), tx, store.SettingCUPSPassword, ""); err != nil {
+					return err
+				}
+			}
+		}
+		if !usernameCleared {
+			if payload.ClearCUPSPassword != nil && *payload.ClearCUPSPassword {
+				if err := store.SetSettingString(r.Context(), tx, store.SettingCUPSPassword, ""); err != nil {
+					return err
+				}
+			} else if payload.CUPSPassword != nil && *payload.CUPSPassword != "" {
+				if len(*payload.CUPSPassword) > 512 {
+					return errors.New("cupsPassword too long")
+				}
+				if err := store.SetSettingString(r.Context(), tx, store.SettingCUPSPassword, *payload.CUPSPassword); err != nil {
+					return err
+				}
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	syncCUPSAuthFromStore(r.Context())
 	writeJSON(w, map[string]bool{"ok": true})
 }
 

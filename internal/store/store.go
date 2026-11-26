@@ -20,9 +20,11 @@ const (
 	SettingSaveHistory    = "save_history"
 	SettingMaxPagesPerJob = "max_pages_per_job"
 	SettingMaxUploadBytes = "max_upload_bytes"
-	SettingCustomCSS      = "custom_css"
-	SettingGuestMode      = "guest_mode"
+	SettingCustomCSS         = "custom_css"
+	SettingGuestMode         = "guest_mode"
 	SettingAllowFontFallback = "allow_font_fallback"
+	SettingCUPSUsername      = "cups_username"
+	SettingCUPSPassword      = "cups_password"
 )
 
 type Store struct {

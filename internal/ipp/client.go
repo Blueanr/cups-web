@@ -573,27 +573,40 @@ func cupsHostPort(host string) (string, error) {
 	return hostOnly, nil
 }
 
+func cupsScheme(host string) string {
+	socketPath, err := cupsSocketPath()
+	if err == nil && socketPath == "" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(host)), "https://") {
+		return "https"
+	}
+	return "http"
+}
+
 // ListPrinters 列出 CUPS 上的打印机队列。
 //
 // 优先走 IPP 的 CUPS-Get-Printers：一次请求就能拿到描述/位置/型号，比抓 HTML
 // 页面稳。失败时退回抓 /printers 页面 —— 远端 CUPS 禁掉了该操作、或者对端压根
 // 不是 CUPS 时，至少还能列出队列（只是没有描述）。
 func ListPrinters(host string) ([]Printer, error) {
+	scheme := cupsScheme(host)
 	hostOnly, err := cupsHostPort(host)
 	if err != nil {
 		return nil, err
 	}
-	printers, ippErr := listPrintersIPP(hostOnly)
+	printers, ippErr := listPrintersIPPWithScheme(hostOnly, scheme)
 	if ippErr == nil {
 		return printers, nil
 	}
 	log.Printf("[ipp] CUPS-Get-Printers failed (%v), falling back to /printers page", ippErr)
-	return listPrintersHTML(hostOnly)
+	return listPrintersHTMLWithScheme(hostOnly, scheme)
 }
 
 // listPrintersIPP 用 CUPS-Get-Printers 拉队列列表及其描述属性。
 func listPrintersIPP(hostOnly string) ([]Printer, error) {
-	reqURL := (&url.URL{Scheme: "http", Host: hostOnly, Path: "/"}).String()
+	return listPrintersIPPWithScheme(hostOnly, "http")
+}
+
+func listPrintersIPPWithScheme(hostOnly, scheme string) ([]Printer, error) {
+	reqURL := (&url.URL{Scheme: scheme, Host: hostOnly, Path: "/"}).String()
 	if err := validatePrinterURI(reqURL); err != nil {
 		return nil, err
 	}
@@ -671,7 +684,7 @@ func listPrintersIPP(hostOnly string) ([]Printer, error) {
 		}
 		// URI 仍按 host + 队列名拼，不用 printer-uri-supported：那里面是 cupsd
 		// 自报的主机名，容器/跨网段场景下客户端未必解析得到。
-		p.URI = fmt.Sprintf("http://%s/printers/%s", hostOnly, p.Name)
+		p.URI = fmt.Sprintf("%s://%s/printers/%s", scheme, hostOnly, p.Name)
 		printers = append(printers, p)
 	}
 
@@ -681,7 +694,11 @@ func listPrintersIPP(hostOnly string) ([]Printer, error) {
 
 // listPrintersHTML 抓 CUPS /printers 页面并从超链接里提取队列名（兜底路径）。
 func listPrintersHTML(hostOnly string) ([]Printer, error) {
-	listURL := (&url.URL{Scheme: "http", Host: hostOnly, Path: "/printers"}).String()
+	return listPrintersHTMLWithScheme(hostOnly, "http")
+}
+
+func listPrintersHTMLWithScheme(hostOnly, scheme string) ([]Printer, error) {
+	listURL := (&url.URL{Scheme: scheme, Host: hostOnly, Path: "/printers"}).String()
 
 	if err := validatePrinterURI(listURL); err != nil {
 		return nil, err
@@ -711,7 +728,7 @@ func listPrintersHTML(hostOnly string) ([]Printer, error) {
 	for _, m := range matches {
 		name := string(m[1])
 		display := string(m[2])
-		uri := fmt.Sprintf("http://%s/printers/%s", hostOnly, name)
+		uri := fmt.Sprintf("%s://%s/printers/%s", scheme, hostOnly, name)
 		printers = append(printers, Printer{Name: display, URI: uri})
 	}
 
@@ -790,7 +807,8 @@ func ListActiveJobs(host string) ([]Job, error) {
 	if err != nil {
 		return nil, err
 	}
-	reqURL := (&url.URL{Scheme: "http", Host: hostOnly, Path: "/"}).String()
+	scheme := cupsScheme(host)
+	reqURL := (&url.URL{Scheme: scheme, Host: hostOnly, Path: "/"}).String()
 	if err := validatePrinterURI(reqURL); err != nil {
 		return nil, err
 	}

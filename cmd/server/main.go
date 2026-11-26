@@ -50,6 +50,7 @@ func main() {
 	if err != nil {
 		log.Fatal("failed to open database: ", err)
 	}
+	syncCUPSAuthFromStore(context.Background())
 	if err := ensureDefaultAdmin(context.Background()); err != nil {
 		log.Fatal("failed to ensure default admin: ", err)
 	}
