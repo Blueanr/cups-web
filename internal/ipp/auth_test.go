@@ -36,7 +36,7 @@ func TestBasicAuthAllOperations(t *testing.T) {
 
 		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, ".ppd") {
 			w.Header().Set("Content-Type", "application/vnd.cups-ppd")
-			_, _ = w.Write([]byte("*PPD-Adobe: \"4.3\"\n*PageSize A4/A4: \"\"\n"))
+			_, _ = w.Write([]byte("*PPD-Adobe: \"4.3\"\n*PageSize A4/A4: \"\"\n*PaperDimension A4: \"595.28 841.89\"\n"))
 			return
 		}
 
